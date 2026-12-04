@@ -250,7 +250,7 @@ function pickRandom(){
 function fmt(s){s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
 function play(s){
   if(!s)return; cur=s; recent.push(s.id); if(recent.length>200)recent=recent.slice(-100);
-  lyr=null; lyrIdx=-1; els=[]; lyrFail=null; lastSec=-1;
+  lyr=null; lyrIdx=-1; els=[]; lyrFail=null; lastSec=-1; adActive=false; adWhy=''; lastD=0; expDur=0;
   $('title').textContent=s.t; $('artist').textContent=s.a; $('status').textContent='';
   $('like').classList.toggle('liked',!!liked[s.id]); $('like').setAttribute('aria-pressed',liked[s.id]?'true':'false');
   setLines('<div class="empty">Buscando la letra…</div>',false);
@@ -330,7 +330,7 @@ function loadLyrics(s,dur){
   var tries=0;(function go(){var d=dur||0;if(!d){try{d=(ready&&player.getDuration&&player.getDuration())||0}catch(e){d=0}}
    if(!d&&tries++<12&&ready&&started){return setTimeout(function(){if(my===reqId)go()},400)}
    lookup(s,d,sig).then(function(r){if(my!==reqId)return;
-    var e=r?{sy:r.syncedLyrics||'',pl:r.plainLyrics||'',ok:1,at:Date.now()}:{none:1,at:Date.now()};
+    var e=r?{sy:r.syncedLyrics||'',pl:r.plainLyrics||'',dur:+r.duration||0,ok:1,at:Date.now()}:{none:1,at:Date.now()};
     cache[s.id]=e;saveCache();
     applyLyrics(e,s)}).catch(function(){if(my!==reqId)return;lyrFail=s.id;
      setLines('<div class="empty">No pude buscar la letra ahora (sin conexión o muchas consultas). Se intentará de nuevo en unos segundos.</div>',false);lyr=null;
@@ -342,7 +342,7 @@ function saveCache(){
 function esc(t){var m={'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&'+'#39;'};return String(t).replace(/[&<>"']/g,function(c){return m[c]})}
 function setLines(h,plain){var l=$('lines');l.className=plain?'plain':'';l.style.transform='';l.innerHTML=h;els=[].slice.call(l.children)}
 function applyLyrics(e,s){
-  if(!cur||cur.id!==s.id)return; lyrFail=null;
+  if(!cur||cur.id!==s.id)return; lyrFail=null; expDur=+e.dur||0;
   if(e.sy){var a=parseLRC(e.sy);if(a.length){lyr=a;lyrIdx=-1;setLines(a.map(function(x,i){return '<div class="ln" data-i="'+i+'">'+(esc(x.s)||'♪')+'</div>'}).join(''),false);$('status').textContent='Letra sincronizada';return}}
   if(e.pl){lyr=null;setLines(e.pl.split(/\r?\n/).map(function(x){return '<div class="ln pl">'+(esc(x)||' ')+'</div>'}).join(''),true);$('status').textContent='Letra sin sincronizar';return}
   lyr=null;setLines('<div class="empty">♪ Sin letra para esta canción ♪<br><small>No está en LRCLIB. Disfruta la música.</small></div>',false);$('status').textContent='Sin letra'}
@@ -373,9 +373,30 @@ function sbCheck(t,d){
       if(d&&b>=d-1.5){toast('⏭ Salto el final');next()}
       else{try{player.seekTo(b,true)}catch(e){}toast('⏭ Salto un segmento')}
       return}}}
+/* ---------- Detector de anuncios ---------- */
+var adActive=false,adWhy='',lastD=0,expDur=0,adMsg=false,durHold=0;
+function adCheck(t,d){
+  var why='';
+  try{
+    var vd=player.getVideoData&&player.getVideoData();
+    if(vd&&vd.video_id&&cur&&vd.video_id!==cur.id)why='id';
+    if(!why&&player.getVideoUrl&&cur){var u=String(player.getVideoUrl()||'');var m=u.match(/[?&]v=([\w-]{11})/);if(m&&m[1]!==cur.id)why='url'}
+  }catch(e){}
+  if(!why&&d>0){
+    if(lastD>0&&Math.abs(d-lastD)>1.5)durHold=Date.now()+1500;
+    if(Date.now()<durHold)why='dur';
+    if(!why&&expDur>0&&Math.abs(d-expDur)>Math.max(25,expDur*0.12)&&d<expDur-25)why='short';
+  }
+  if(d>0)lastD=d;
+  return why}
 function loop(){
   if(document.hidden||!ready||!player||!player.getCurrentTime)return;
   var t=0,d=0;try{t=player.getCurrentTime();d=player.getDuration()}catch(e){return}
+  var why=adCheck(t,d);
+  if(why){if(!adActive){adActive=true;adMsg=true;$('status').textContent='Anuncio: la letra espera…'}adWhy=why;
+    if(lyr&&lyrIdx!==-1){lyrIdx=-1;for(var k=0;k<els.length;k++)els[k].className='ln';center(-1);$('lines').style.transform=''}
+    return}
+  if(adActive){adActive=false;lyrIdx=-2;if(adMsg){adMsg=false;$('status').textContent=lyr?'Letra sincronizada':$('status').textContent}}
   sbCheck(t,d);var sec=Math.floor(t);
   if(sec!==lastSec){lastSec=sec;$('tc').textContent=fmt(t);$('td').textContent=fmt(d);$('prog').firstChild.style.width=(d?Math.min(100,t/d*100):0)+'%'}
   if(!lyr)return;
@@ -416,4 +437,4 @@ $('cnt').textContent=SONGS.length+' canciones';
 showReset();
 if(location.hash==='#auto')setTimeout(function(){$('go').click()},300);
 loadYT();
-</script><div id="sig">Created by MaoGordillo</div><div id="ver">v8</div></body></html>
+</script><div id="sig">Created by MaoGordillo</div><div id="ver">v9</div></body></html>
