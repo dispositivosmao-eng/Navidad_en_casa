@@ -301,12 +301,14 @@ function parseLRC(t){var out=[];t.split(/\r?\n/).forEach(function(l){var m,re=/\
 function norm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim()}
 function pickBest(list,s,dur){
   if(!Array.isArray(list))return null;
-  var nt=norm(s.t),best=null,bs=-1;
-  list.forEach(function(x){if(!x||(!x.syncedLyrics&&!x.plainLyrics))return;var sc=0,xt=norm(x.trackName);
-   if(xt===nt)sc+=10;else if(xt&&(xt.indexOf(nt)>=0||nt.indexOf(xt)>=0))sc+=5;else return;
-   if(norm(x.artistName).split(' ')[0]===norm(s.a).split(' ')[0])sc+=3;
-   if(dur&&x.duration){var d=Math.abs(x.duration-dur);if(d<=3)sc+=6;else if(d<=8)sc+=3;else if(d>25)sc-=6}
-   if(x.syncedLyrics)sc+=4; if(sc>bs){bs=sc;best=x}});
+  var nt=norm(s.t),na=norm(s.a),best=null,bs=-1;
+  list.forEach(function(x){if(!x||(!x.syncedLyrics&&!x.plainLyrics))return;
+   var sc=0,xt=norm(x.trackName),xa=norm(x.artistName||'');
+   if(xt===nt)sc+=12;else if(xt&&(xt.indexOf(nt)>=0||nt.indexOf(xt)>=0))sc+=6;else if(nt&&xt&&(nt.split(' ')[0]===xt.split(' ')[0]))sc+=3;else return;
+   if(xa&&na){if(xa===na)sc+=5;else if(xa.indexOf(na.split(' ')[0])>=0||na.indexOf(xa.split(' ')[0])>=0)sc+=3}
+   if(dur&&x.duration){var d=Math.abs(x.duration-dur);if(d<=2)sc+=8;else if(d<=5)sc+=5;else if(d<=12)sc+=2;else if(d>30)sc-=8}
+   if(x.syncedLyrics&&x.syncedLyrics.length>40)sc+=5;
+   if(sc>bs){bs=sc;best=x}});
   return bs>=5?best:null}
 /* una petición cada 400 ms como mínimo, 9 s de tiempo máximo, reintento con espera si hay 429/5xx, cancelable */
 function fetchT(u,sig){
@@ -323,21 +325,32 @@ function getJSON(u,sig,n){n=n||0;
     if((r.status===429||r.status>=500)&&n<2){var ra=parseInt(r.headers.get('Retry-After'),10)||0;
       return new Promise(function(ok){setTimeout(ok,Math.max(ra*1000,2000*(n+1)))}).then(function(){return getJSON(u,sig,n+1)})}
     if(!r.ok)throw new Error(r.status);return r.json()})}
+function cleanT(t){return String(t||'')
+  .replace(/\s*[\(\[][^\)\]]*[\)\]]/g,' ')
+  .replace(/\s+(ft\.?|feat\.?|featuring|con|with)\s+@?.*/i,' ')
+  .replace(/\s*@\w+/g,' ')
+  .replace(/\s*(remix|oficial|video oficial|desde la troja|parodia|cancion nueva de diciembre)\b.*/i,' ')
+  .replace(/\s+/g,' ').trim()}
 function lookup(s,dur,sig){
   var base='https://lrclib.net/api/';
+  var ct=cleanT(s.t)||s.t;
+  var ca=cleanT(s.a)||s.a;
   var p1='track_name='+encodeURIComponent(s.t)+'&artist_name='+encodeURIComponent(s.a);
+  var p2='track_name='+encodeURIComponent(ct)+'&artist_name='+encodeURIComponent(ca);
   var chain=Promise.resolve(null);
   if(dur)chain=getJSON(base+'get?'+p1+'&duration='+Math.round(dur),sig).then(function(x){return x&&x.id?x:null});
-  return chain.then(function(r){if(r)return r;return getJSON(base+'search?'+p1,sig).then(function(l){return pickBest(l,s,dur)})})
-  .then(function(r){if(r)return r;return getJSON(base+'search?track_name='+encodeURIComponent(s.t),sig).then(function(l){return pickBest(l,s,dur)})})
+  return chain
+  .then(function(r){if(r)return r;return getJSON(base+'search?'+p1,sig).then(function(l){return pickBest(l,s,dur)})})
+  .then(function(r){if(r)return r;if(ct!==s.t||ca!==s.a)return getJSON(base+'search?'+p2,sig).then(function(l){return pickBest(l,s,dur)});return null})
+  .then(function(r){if(r)return r;return getJSON(base+'search?track_name='+encodeURIComponent(ct),sig).then(function(l){return pickBest(l,s,dur)})})
+  .then(function(r){if(r)return r;return getJSON(base+'search?q='+encodeURIComponent(ct+' '+ca),sig).then(function(l){return pickBest(l,s,dur)})})
   .then(function(r){if(r)return r;return getJSON(base+'search?q='+encodeURIComponent(s.t+' '+s.a),sig).then(function(l){return pickBest(l,s,dur)})})}
-function cleanT(t){return String(t||'').replace(/\s*[\(\[][^\)\]]*[\)\]]/g,' ').replace(/\s+(ft|feat|con)\s+@?.*/i,' ').replace(/\s+/g,' ').trim()}
 function lookupOvh(s,sig){
   var t=cleanT(s.t)||s.t;
   var arts=[];String(s.a||'').split(/\s*(?:,|&|\/|\bfeat\.?\b|\bft\.?\b|\bcon\b|\bx\b|\by\b)\s*/i).forEach(function(a){a=a.trim();if(a&&arts.indexOf(a)<0)arts.push(a)});
   if(s.a&&arts.indexOf(s.a)<0)arts.unshift(s.a);
   var chain=Promise.resolve(null);
-  arts.slice(0,3).forEach(function(a){chain=chain.then(function(r){if(r)return r;
+  arts.slice(0,4).forEach(function(a){chain=chain.then(function(r){if(r)return r;
    return getJSON('https://api.lyrics.ovh/v1/'+encodeURIComponent(a)+'/'+encodeURIComponent(t),sig).then(function(j){return j&&j.lyrics?{syncedLyrics:'',plainLyrics:String(j.lyrics).replace(/\r\n/g,'\n'),duration:0}:null},function(){return null})})});
   return chain}
 function loadLyrics(s,dur){
@@ -345,15 +358,15 @@ function loadLyrics(s,dur){
   if(ctrl){try{ctrl.abort()}catch(e){}}
   ctrl=window.AbortController?new AbortController():null; var sig=ctrl&&ctrl.signal;
   if(c){applyLyrics(c,s);return}
-  // espera a conocer la duración para elegir la versión correcta
+  // espera a conocer la duración real del video para elegir la versión correcta de la letra
   var tries=0;(function go(){var d=dur||0;if(!d){try{d=(ready&&player.getDuration&&player.getDuration())||0}catch(e){d=0}}
-   if(!d&&tries++<12&&ready&&started){return setTimeout(function(){if(my===reqId)go()},400)}
+   if(!d&&tries++<18&&ready&&started){return setTimeout(function(){if(my===reqId)go()},350)}
    lookup(s,d,sig).then(function(r){if(r||my!==reqId)return r;return lookupOvh(s,sig)}).then(function(r){if(my!==reqId)return;
     var e=r?{sy:r.syncedLyrics||'',pl:r.plainLyrics||'',dur:+r.duration||0,ok:1,at:Date.now()}:{none:1,at:Date.now()};
     cache[s.id]=e;saveCache();
     applyLyrics(e,s)}).catch(function(){if(my!==reqId)return;lyrFail=s.id;
      setLines('<div class="empty">No pude buscar la letra ahora (sin conexión o muchas consultas). Se intentará de nuevo en unos segundos.</div>',false);lyr=null;
-     if(!lyrRetried[s.id]){lyrRetried[s.id]=1;setTimeout(function(){if(cur&&cur.id===s.id&&lyrFail===s.id)loadLyrics(s)},8000)}})})()}
+     if(!lyrRetried[s.id]){lyrRetried[s.id]=1;setTimeout(function(){if(cur&&cur.id===s.id&&lyrFail===s.id)loadLyrics(s)},7000)}})})()}
 function saveCache(){
   var k=Object.keys(cache);
   if(k.length>CACHE_MAX){k.sort(function(a,b){return(cache[a].at||0)-(cache[b].at||0)});k.slice(0,k.length-CACHE_MAX).forEach(function(x){delete cache[x]})}
