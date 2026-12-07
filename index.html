@@ -266,6 +266,7 @@ body.lc #meta{opacity:0;transition:opacity 1.4s ease}
 body.lc #meta.show{opacity:1}
 body.lc #lyr{background:none!important}
 body.lc.hasl #lyr{background:rgba(3,12,8,.58)!important}
+#prog,#times{display:none!important}
 </style></head>
 <body>
 <div id="app">
@@ -455,9 +456,9 @@ function applyLyrics(e,s){
 
 /* ---------- v11: cuenta regresiva + fuegos artificiales ---------- */
 var ncdTimer=0,ncdRaf=0;
-function hcdTick(){var d=ncdTarget()-new Date();if(d<0)d=0;var m=Math.floor(d/60000),dd=Math.floor(m/1440),hh=Math.floor(m%1440/60),mm=m%60;
-  var t='Año Nuevo en '+(dd>0?dd+(dd===1?' día ':' días '):'')+(dd>0||hh>0?hh+' h ':'')+mm+' min';$('hcd').textContent=t}
-hcdTick();setInterval(hcdTick,20000);setTimeout(function(){startFw(false)},300);
+function hcdTick(){var now=new Date(),ny=ncdTarget(),xm=new Date(now.getFullYear(),11,25,0,0,0),xmas=(xm-now>0)&&(Math.floor(now.getTime()/60000)%2===0),T=xmas?xm:ny,d=T-now;if(d<0)d=0;var m=Math.floor(d/60000),dd=Math.floor(m/1440),hh=Math.floor(m%1440/60),mm=m%60;
+  var t=(xmas?'Navidad en ':'Año Nuevo en ')+(dd>0?dd+(dd===1?' día ':' días '):'')+(dd>0||hh>0?hh+' h ':'')+mm+' min';$('hcd').textContent=t}
+hcdTick();setInterval(hcdTick,5000);setTimeout(function(){startFw(false)},300);
 function ncdTarget(){var n=new Date(),y=n.getFullYear();return new Date(y+1,0,1,0,0,0)}
 function showNewYear(){
   var n=new Date(),y=n.getFullYear();
@@ -591,4 +592,4 @@ $('cnt').textContent=SONGS.length+' canciones';
 showReset();
 if(location.hash==='#auto')setTimeout(function(){$('go').click()},300);
 loadYT();
-</script><div id="sig">Created by MaoGordillo</div><div id="ver">v13</div></body></html>
+</script><div id="sig">Created by MaoGordillo</div><div id="ver">v15</div></body></html>
